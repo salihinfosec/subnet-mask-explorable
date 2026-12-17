@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Subnet Mask & IPv4 Host Splitter</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 780px;
+      margin: 2rem auto;
+      padding: 0 1.25rem;
+      background: #0f172a;
+      color: #e2e8f0;
+      line-height: 1.5;
+    }
+    h1 { margin-bottom: 0.25rem; color: #f8fafc; }
+    .subtitle { color: #94a3b8; margin-top: 0; }
+    .card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 1.25rem;
+      margin: 1rem 0;
+    }
+    label { display: block; margin-bottom: 0.45rem; font-weight: 600; }
+    input[type="range"] { width: 100%; }
+    .presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin: 0.85rem 0 1rem;
+    }
+    button {
+      background: #334155;
+      color: #f8fafc;
+      border: 1px solid #475569;
+      border-radius: 8px;
+      padding: 0.45rem 0.8rem;
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+    button:hover { background: #475569; }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 0.75rem;
+      margin-top: 1rem;
+    }
+    .stat {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 0.75rem;
+    }
+    .stat-label { font-size: 0.8rem; color: #94a3b8; }
+    .stat-value { font-size: 1.1rem; font-weight: 700; color: #38bdf8; }
+    .bar-track {
+      width: 100%;
+      height: 26px;
+      background: #0f172a;
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid #334155;
+      margin-top: 0.85rem;
+      display: flex;
+    }
+    .usable-fill {
+      height: 100%;
+      background: #22c55e;
+      transition: width 0.2s ease;
+    }
+    .overhead-fill {
+      height: 100%;
+      background: #f59e0b;
+      transition: width 0.2s ease;
+    }
+    .legend {
+      display: flex;
+      gap: 1.25rem;
+      font-size: 0.85rem;
+      color: #cbd5e1;
+      margin-top: 0.5rem;
+    }
+    .note { color: #cbd5e1; font-size: 0.95rem; margin-top: 0.85rem; }
+    footer {
+      text-align: center;
+      color: #94a3b8;
+      font-size: 0.85rem;
+      margin-top: 2.5rem;
+      padding-top: 1rem;
+      border-top: 1px solid #334155;
+    }
+  </style>
+</head>
+<body>
+  <h1>Subnet Mask & IPv4 Host Splitter</h1>
+  <p class="subtitle">Slide the CIDR prefix to see how host bits shrink and how much of a block goes to usable hosts vs. overhead.</p>
+
+  <div class="card">
+    <label for="cidr">CIDR Prefix: <span id="cidrLabel">/<span id="cidrNum">24</span></span> (Host bits: <span id="hostBits">8</span>)</label>
+    <input type="range" id="cidr" min="8" max="30" value="24" />
+
+    <div class="presets">
+      <button type="button" data-cidr="16">/16 (Class B)</button>
+      <button type="button" data-cidr="24">/24 (256 IPs)</button>
+      <button type="button" data-cidr="26">/26 (64 IPs)</button>
+      <button type="button" data-cidr="29">/29 (8 IPs)</button>
+      <button type="button" data-cidr="30">/30 (Point-to-Point)</button>
+    </div>
+
+    <div class="stats">
+      <div class="stat">
+        <div class="stat-label">Subnet Mask</div>
+        <div class="stat-value" id="maskVal">255.255.255.0</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Total Addresses</div>
+        <div class="stat-value" id="totalVal">256</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Usable Hosts</div>
+        <div class="stat-value" id="usableVal">254</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Subnets from /24</div>
+        <div class="stat-value" id="sub24Val">1</div>
+      </div>
+    </div>
+
+    <div class="bar-track">
+      <div class="usable-fill" id="usableBar"></div>
+      <div class="overhead-fill" id="overheadBar"></div>
+    </div>
+    <div class="legend">
+      <span>Usable hosts share: <strong id="usablePct">99.2%</strong></span>
+      <span>Network + Broadcast (2 IPs): <strong id="overheadPct">0.8%</strong></span>
+    </div>
+
+    <p class="note" id="insightText"></p>
+  </div>
+
+  <footer>
+    <p>© 2026 Mohammed Salih P. All rights reserved.</p>
+  </footer>
+
+  <script>
+    const cidrSlider = document.getElementById("cidr");
+    const cidrNumEl = document.getElementById("cidrNum");
+    const hostBitsEl = document.getElementById("hostBits");
+    const maskValEl = document.getElementById("maskVal");
+    const totalValEl = document.getElementById("totalVal");
+    const usableValEl = document.getElementById("usableVal");
+    const sub24ValEl = document.getElementById("sub24Val");
+    const usableBar = document.getElementById("usableBar");
+    const overheadBar = document.getElementById("overheadBar");
+    const usablePctEl = document.getElementById("usablePct");
+    const overheadPctEl = document.getElementById("overheadPct");
+    const insightText = document.getElementById("insightText");
+
+    function cidrToMask(prefix) {
+      const mask = prefix === 0 ? 0 : (~0 << (32 - prefix)) >>> 0;
+      return [
+        (mask >>> 24) & 255,
+        (mask >>> 16) & 255,
+        (mask >>> 8) & 255,
+        mask & 255
+      ].join(".");
+    }
+
+    function update() {
+      const prefix = Number(cidrSlider.value);
+      const hostBits = 32 - prefix;
+      const totalIps = Math.pow(2, hostBits);
+      const usableHosts = Math.max(0, totalIps - 2);
+
+      cidrNumEl.textContent = prefix;
+      hostBitsEl.textContent = hostBits;
+      maskValEl.textContent = cidrToMask(prefix);
+      totalValEl.textContent = totalIps.toLocaleString();
+      usableValEl.textContent = usableHosts.toLocaleString();
+
+      if (prefix <= 24) {
+        sub24ValEl.textContent = `1 block (${Math.pow(2, 24 - prefix).toLocaleString()} × /24)`;
+      } else {
+        sub24ValEl.textContent = `${Math.pow(2, prefix - 24).toLocaleString()} subnets`;
+      }
+
+      const usableShare = totalIps > 0 ? (usableHosts / totalIps) * 100 : 0;
+      const overheadShare = 100 - usableShare;
+
+      usableBar.style.width = `${usableShare}%`;
+      overheadBar.style.width = `${overheadShare}%`;
+      usablePctEl.textContent = `${usableShare.toFixed(1)}%`;
+      overheadPctEl.textContent = `${overheadShare.toFixed(1)}%`;
+
+      if (prefix >= 29) {
+        insightText.textContent = "Small subnets lose a big slice of addresses to network and broadcast IDs—a /30 leaves just 2 usable hosts.";
+      } else if (prefix === 24) {
+        insightText.textContent = "Classic /24 home or small-office block: 256 total addresses with 254 usable host IPs.";
+      } else {
+        insightText.textContent = "Each +1 in CIDR cuts the IP block in half and doubles how many subnets you can carve out.";
+      }
+    }
+
+    document.querySelectorAll(".presets button").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        cidrSlider.value = btn.dataset.cidr;
+        update();
+      });
+    });
+
+    cidrSlider.addEventListener("input", update);
+    cidrSlider.addEventListener("change", update);
+    update();
+  </script>
+</body>
+</html>
